@@ -16,6 +16,10 @@ async def get_power_curves(
         str | None,
         "Time period shorthand: 'week', 'month', 'year', 'all' (optional)",
     ] = None,
+    type: Annotated[
+        str,
+        "ActivityType to query (e.g. 'Ride', 'VirtualRide'). intervals.icu requires this; defaults to 'Ride'.",
+    ] = "Ride",
     ctx: Context | None = None,
 ) -> str:
     """Get power curve data showing best efforts for various durations.
@@ -71,7 +75,7 @@ async def get_power_curves(
             period_label = "90_days"
 
         async with ICUClient(config) as client:
-            power_curve = await client.get_power_curves(oldest=oldest)
+            power_curve = await client.get_power_curves(oldest=oldest, type=type)
 
             if not power_curve.data or len(power_curve.data) == 0:
                 return ResponseBuilder.build_response(

@@ -1,5 +1,6 @@
 """Athlete profile and fitness tools for Intervals.icu MCP server."""
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastmcp import Context
@@ -30,7 +31,8 @@ async def get_athlete_profile(
             # Build profile data
             profile: dict[str, Any] = {
                 "id": athlete.id,
-                "name": athlete.name,
+                "name": athlete.name
+                or " ".join(filter(None, [athlete.firstname, athlete.lastname])),
             }
 
             if athlete.email:
@@ -41,6 +43,20 @@ async def get_athlete_profile(
                 profile["dob"] = athlete.dob
             if athlete.weight:
                 profile["weight_kg"] = athlete.weight
+            if athlete.city or athlete.country:
+                profile["location"] = ", ".join(
+                    filter(None, [athlete.city, athlete.state, athlete.country])
+                )
+            if athlete.timezone:
+                profile["timezone"] = athlete.timezone
+            if athlete.bikes:
+                profile["bikes"] = [
+                    {"id": b.id, "name": b.name, "primary": b.primary} for b in athlete.bikes
+                ]
+            if athlete.shoes:
+                profile["shoes"] = [
+                    {"id": s.id, "name": s.name, "primary": s.primary} for s in athlete.shoes
+                ]
 
             # Fitness metrics
             fitness: dict[str, Any] = {}
@@ -162,13 +178,55 @@ async def get_fitness_summary(
 
     try:
         async with ICUClient(config) as client:
-            athlete = await client.get_athlete()
+            # Source-of-truth for CTL/ATL/TSB is the wellness endpoint, not
+            # /athlete (which doesn't return them). Pull the last 14 days so
+            # we have a 7-day ramp-rate window even if today's record is empty.
+            today = datetime.now().date()
+            wellness = await client.get_wellness(
+                oldest=(today - timedelta(days=14)).isoformat(),
+                newest=today.isoformat(),
+            )
+            wellness = sorted(
+                [w for w in wellness if w.ctl is not None or w.atl is not None],
+                key=lambda w: w.id,
+            )
 
-            if athlete.ctl is None and athlete.atl is None:
+            if not wellness:
                 return ResponseBuilder.build_error_response(
                     "No fitness data available. Complete some activities to build your fitness history.",
                     error_type="no_data",
                 )
+
+            latest = wellness[-1]
+            athlete_name = (
+                await client.get_athlete()
+            ).name or "athlete"  # purely for the response label
+
+            ctl_value = latest.ctl
+            atl_value = latest.atl
+            tsb_value: float | None = None
+            if ctl_value is not None and atl_value is not None:
+                tsb_value = round(ctl_value - atl_value, 1)
+            elif latest.tsb is not None:
+                tsb_value = latest.tsb
+
+            # 7-day ramp rate from the CTL series.
+            ramp_rate: float | None = latest.ramp_rate
+            if ramp_rate is None and len(wellness) >= 7:
+                week_ago = wellness[-7]
+                if week_ago.ctl is not None and ctl_value is not None:
+                    ramp_rate = round(ctl_value - week_ago.ctl, 1)
+
+            # Adapter object so the existing presentation code below still works.
+            class _A:
+                pass
+
+            athlete = _A()
+            athlete.name = athlete_name  # type: ignore[attr-defined]
+            athlete.ctl = ctl_value  # type: ignore[attr-defined]
+            athlete.atl = atl_value  # type: ignore[attr-defined]
+            athlete.tsb = tsb_value  # type: ignore[attr-defined]
+            athlete.ramp_rate = ramp_rate  # type: ignore[attr-defined]
 
             # Core metrics
             fitness: dict[str, Any] = {}

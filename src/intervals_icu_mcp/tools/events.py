@@ -9,20 +9,44 @@ from ..auth import ICUConfig
 from ..client import ICUAPIError, ICUClient
 from ..response_builder import ResponseBuilder
 
+# Fields kept per event when get_calendar_events runs in compact mode.
+COMPACT_EVENT_FIELDS = (
+    "id",
+    "date",
+    "name",
+    "category",
+    "type",
+    "duration_seconds",
+    "training_load",
+)
+
 
 async def get_calendar_events(
     days_ahead: Annotated[int, "Number of days to look ahead"] = 7,
     days_back: Annotated[int, "Number of days to look back"] = 0,
+    compact: Annotated[
+        bool,
+        "Return only id, date, name, category, type, duration_seconds and training_load "
+        "per event (drops descriptions and extra metrics — much smaller payload)",
+    ] = False,
+    include_description: Annotated[
+        bool, "Include event descriptions (set False to strip them and shrink the response)"
+    ] = True,
     ctx: Context | None = None,
 ) -> str:
     """Get planned events and workouts from the calendar.
 
     Returns calendar events including planned workouts, notes, races, and goals
-    for the specified time period.
+    for the specified time period. The full calendar dump can be enormous and
+    is mostly descriptions — use compact=true and/or include_description=false
+    to shrink it.
 
     Args:
         days_ahead: Number of days to look ahead (default 7)
         days_back: Number of days to look back (default 0)
+        compact: When true, return only id, date, name, category, type,
+            duration_seconds and training_load per event (default false)
+        include_description: When false, strip event descriptions (default true)
 
     Returns:
         JSON string with calendar events
@@ -67,7 +91,7 @@ async def get_calendar_events(
                     events_by_date[date] = []
 
                 # Determine relative timing
-                date_obj = datetime.strptime(date, "%Y-%m-%d").date()
+                date_obj = datetime.fromisoformat(date).date()
                 today = datetime.now().date()
 
                 if date_obj == today:
@@ -80,6 +104,8 @@ async def get_calendar_events(
                     relative_timing = f"in_{days_until}_days"
 
                 event_item: dict[str, Any] = {
+                    "id": event.id,
+                    "event_id": event.id,  # alias for clarity
                     "date": date,
                     "relative_timing": relative_timing,
                     "name": event.name or event.category or "Event",
@@ -106,8 +132,11 @@ async def get_calendar_events(
                         event_item["intensity_factor"] = event.icu_intensity
 
                 # Description
-                if event.description:
+                if event.description and include_description and not compact:
                     event_item["description"] = event.description.strip()
+
+                if compact:
+                    event_item = {k: event_item[k] for k in COMPACT_EVENT_FIELDS if k in event_item}
 
                 events_by_date[date].append(event_item)
 
@@ -127,12 +156,19 @@ async def get_calendar_events(
                 },
             }
 
+            metadata: dict[str, Any] | None = None
+            if compact:
+                metadata = {"compact": True}
+            elif not include_description:
+                metadata = {"descriptions_stripped": True}
+
             return ResponseBuilder.build_response(
                 data={
                     "events_by_date": events_by_date,
                     "date_range": {"oldest": oldest, "newest": newest},
                     "summary": summary,
                 },
+                metadata=metadata,
                 query_type="calendar_events",
             )
 
@@ -189,7 +225,7 @@ async def get_upcoming_workouts(
 
             workouts_data: list[dict[str, Any]] = []
             for workout in workouts:
-                date_obj = datetime.strptime(workout.start_date_local, "%Y-%m-%d").date()
+                date_obj = datetime.fromisoformat(workout.start_date_local).date()
                 today = datetime.now().date()
 
                 if date_obj == today:
@@ -201,6 +237,8 @@ async def get_upcoming_workouts(
                     relative_timing = f"in_{days_until}_days"
 
                 workout_item: dict[str, Any] = {
+                    "id": workout.id,
+                    "event_id": workout.id,
                     "date": workout.start_date_local,
                     "relative_timing": relative_timing,
                     "name": workout.name or "Workout",

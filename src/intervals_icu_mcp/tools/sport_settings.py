@@ -38,30 +38,34 @@ async def get_sport_settings(
                 sport_info: dict[str, Any] = {
                     "id": settings.id,
                     "type": settings.type,
+                    "applies_to": settings.types or [],
                 }
 
-                # Power settings (cycling)
                 if settings.ftp is not None:
                     sport_info["ftp_watts"] = settings.ftp
+                if settings.lthr is not None:
+                    sport_info["fthr_bpm"] = settings.lthr
+                if settings.max_hr is not None:
+                    sport_info["max_hr_bpm"] = settings.max_hr
+                if settings.power_zones:
+                    sport_info["power_zones"] = settings.power_zones
+                if settings.hr_zones:
+                    sport_info["hr_zones"] = settings.hr_zones
 
-                # Heart rate settings
-                if settings.fthr is not None:
-                    sport_info["fthr_bpm"] = settings.fthr
-
-                # Pace settings (running/swimming)
-                if settings.pace_threshold is not None:
-                    # Convert to min:sec per km
-                    pace_secs = settings.pace_threshold * 60
-                    minutes = int(pace_secs // 60)
-                    seconds = int(pace_secs % 60)
-                    sport_info["pace_threshold"] = f"{minutes}:{seconds:02d} /km"
-
-                if settings.swim_threshold is not None:
-                    # Convert to min:sec per 100m
-                    swim_secs = settings.swim_threshold * 60
-                    minutes = int(swim_secs // 60)
-                    seconds = int(swim_secs % 60)
-                    sport_info["swim_threshold"] = f"{minutes}:{seconds:02d} /100m"
+                if settings.threshold_pace is not None:
+                    pace = settings.threshold_pace
+                    # Swim is min/100m and is the same field; the units field
+                    # tells us which it is.
+                    units = (settings.pace_units or "").upper()
+                    if "100M" in units:
+                        sport_info["swim_threshold"] = (
+                            f"{int(pace // 60)}:{int(pace % 60):02d} /100m"
+                        )
+                    else:
+                        # min/km — value is in minutes (decimal)
+                        minutes = int(pace)
+                        seconds = int((pace - minutes) * 60)
+                        sport_info["pace_threshold"] = f"{minutes}:{seconds:02d} /km"
 
                 settings_data.append(sport_info)
 

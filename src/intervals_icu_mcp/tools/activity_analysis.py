@@ -50,28 +50,8 @@ async def get_activity_streams(
         async with ICUClient(config) as client:
             streams_data = await client.get_activity_streams(activity_id, streams)
 
-            # Count available streams
-            available_streams: list[str] = []
-            stream_lengths: dict[str, int] = {}
-
-            for stream_name in [
-                "watts",
-                "heartrate",
-                "cadence",
-                "velocity_smooth",
-                "altitude",
-                "distance",
-                "time",
-                "latlng",
-                "temp",
-                "moving",
-                "grade_smooth",
-            ]:
-                stream_value: Any = getattr(streams_data, stream_name, None)
-                if stream_value is not None:
-                    available_streams.append(stream_name)
-                    if isinstance(stream_value, list):
-                        stream_lengths[stream_name] = len(cast(list[Any], stream_value))
+            available_streams: list[str] = list(streams_data.types())
+            stream_lengths: dict[str, int] = {s.type: len(s.data) for s in streams_data.streams}
 
             if not available_streams:
                 return ResponseBuilder.build_response(
@@ -79,12 +59,8 @@ async def get_activity_streams(
                     metadata={"message": "No stream data available for this activity"},
                 )
 
-            # Build response
-            streams_dict: dict[str, Any] = {}
-            for stream_name in available_streams:
-                stream_value = getattr(streams_data, stream_name)
-                if stream_value is not None:
-                    streams_dict[stream_name] = stream_value
+            streams_dict: dict[str, Any] = {s.type: s.data for s in streams_data.streams}
+            _ = cast  # keep import alive after refactor
 
             result_data = {
                 "activity_id": activity_id,
@@ -127,7 +103,8 @@ async def get_activity_intervals(
 
     try:
         async with ICUClient(config) as client:
-            intervals = await client.get_activity_intervals(activity_id)
+            intervals_response = await client.get_activity_intervals(activity_id)
+            intervals = intervals_response.intervals
 
             if not intervals:
                 return ResponseBuilder.build_response(
@@ -217,26 +194,50 @@ async def get_activity_intervals(
 
 async def get_best_efforts(
     activity_id: Annotated[str, "Activity ID to analyze"],
+    stream: Annotated[
+        str,
+        "Stream to analyze: 'watts' (cycling power), 'heartrate', or 'pace' (running). "
+        "intervals.icu requires this parameter.",
+    ] = "watts",
+    durations: Annotated[
+        str | None,
+        "Comma-separated list of durations in seconds (e.g. '5,60,300,1200'). "
+        "Defaults to a standard set covering sprint to 1-hour efforts.",
+    ] = None,
     ctx: Context | None = None,
 ) -> str:
     """Get best efforts/peak performances from an activity.
 
-    Analyzes the activity to find the best performances across various durations
-    (e.g., best 5-second power, best 1-minute power, best 20-minute power).
-    Similar to Strava segments but for all durations.
+    intervals.icu requires both ``stream`` and a per-duration query, so this
+    tool fans out one request per duration. For runs, pass ``stream='pace'``
+    or ``stream='heartrate'`` — ``watts`` is cycling-only and will return
+    nothing for activities without power.
 
     Args:
-        activity_id: The unique ID of the activity
-
-    Returns:
-        JSON string with best efforts data
+        activity_id: Activity ID
+        stream: Stream to analyze (watts/heartrate/pace)
+        durations: Optional comma-separated list of durations in seconds.
     """
     assert ctx is not None
     config: ICUConfig = ctx.get_state("config")
 
+    parsed_durations: list[int] | None = None
+    if durations:
+        try:
+            parsed_durations = [int(x.strip()) for x in durations.split(",") if x.strip()]
+        except ValueError:
+            return ResponseBuilder.build_error_response(
+                f"Invalid durations '{durations}'; expected comma-separated integers",
+                error_type="validation_error",
+            )
+
     try:
         async with ICUClient(config) as client:
-            best_efforts = await client.get_best_efforts(activity_id)
+            best_efforts = await client.get_best_efforts(
+                activity_id,
+                stream=stream,
+                durations=parsed_durations,
+            )
 
             if not best_efforts:
                 return ResponseBuilder.build_response(
@@ -406,9 +407,8 @@ async def get_power_histogram(
                 bin_data: dict[str, Any] = {
                     "power_range": {"min_watts": int(bin_item.min), "max_watts": int(bin_item.max)},
                     "count": bin_item.count,
+                    "time_seconds": bin_item.secs,
                 }
-                if bin_item.secs is not None:
-                    bin_data["time_seconds"] = bin_item.secs
                 bins_data.append(bin_data)
 
             result_data = {
@@ -466,9 +466,8 @@ async def get_hr_histogram(
                 bin_data: dict[str, Any] = {
                     "hr_range": {"min_bpm": int(bin_item.min), "max_bpm": int(bin_item.max)},
                     "count": bin_item.count,
+                    "time_seconds": bin_item.secs,
                 }
-                if bin_item.secs is not None:
-                    bin_data["time_seconds"] = bin_item.secs
                 bins_data.append(bin_data)
 
             result_data = {
@@ -537,9 +536,8 @@ async def get_pace_histogram(
                         "max_pace_formatted": f"{max_minutes}:{max_seconds:02d} /km",
                     },
                     "count": bin_item.count,
+                    "time_seconds": bin_item.secs,
                 }
-                if bin_item.secs is not None:
-                    bin_data["time_seconds"] = bin_item.secs
                 bins_data.append(bin_data)
 
             result_data = {
@@ -608,9 +606,8 @@ async def get_gap_histogram(
                         "max_gap_formatted": f"{max_minutes}:{max_seconds:02d} /km",
                     },
                     "count": bin_item.count,
+                    "time_seconds": bin_item.secs,
                 }
-                if bin_item.secs is not None:
-                    bin_data["time_seconds"] = bin_item.secs
                 bins_data.append(bin_data)
 
             result_data = {
