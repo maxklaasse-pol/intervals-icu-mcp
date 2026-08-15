@@ -8,6 +8,7 @@ from fastmcp import Context
 from ..auth import ICUConfig
 from ..client import ICUAPIError, ICUClient
 from ..response_builder import ResponseBuilder
+from ..schema_types import FlexFloat, FlexInt
 
 
 async def get_wellness_data(
@@ -205,7 +206,7 @@ async def get_wellness_for_date(
 
     # Validate date format
     try:
-        datetime.strptime(date, "%Y-%m-%d")
+        datetime.fromisoformat(date)
     except ValueError:
         return ResponseBuilder.build_error_response(
             "Invalid date format. Please use YYYY-MM-DD format.",
@@ -339,17 +340,17 @@ async def get_wellness_for_date(
 
 async def update_wellness(
     date: Annotated[str, "Date in YYYY-MM-DD format"],
-    weight: Annotated[float | None, "Weight in kg"] = None,
-    resting_hr: Annotated[int | None, "Resting heart rate in bpm"] = None,
-    hrv: Annotated[float | None, "HRV (rMSSD) value"] = None,
-    sleep_secs: Annotated[int | None, "Sleep duration in seconds"] = None,
-    sleep_quality: Annotated[int | None, "Sleep quality (1-5 scale)"] = None,
-    fatigue: Annotated[int | None, "Fatigue level (1-5 scale)"] = None,
-    soreness: Annotated[int | None, "Soreness level (1-5 scale)"] = None,
-    stress: Annotated[int | None, "Stress level (1-5 scale)"] = None,
-    mood: Annotated[int | None, "Mood level (1-5 scale)"] = None,
-    motivation: Annotated[int | None, "Motivation level (1-5 scale)"] = None,
-    readiness: Annotated[float | None, "Readiness score (0-100)"] = None,
+    weight: Annotated[FlexFloat, "Weight in kg"] = None,
+    resting_hr: Annotated[FlexInt, "Resting heart rate in bpm"] = None,
+    hrv: Annotated[FlexFloat, "HRV (rMSSD) value"] = None,
+    sleep_secs: Annotated[FlexInt, "Sleep duration in seconds"] = None,
+    sleep_quality: Annotated[FlexInt, "Sleep quality (1-5 scale)"] = None,
+    fatigue: Annotated[FlexInt, "Fatigue level (1-5 scale)"] = None,
+    soreness: Annotated[FlexInt, "Soreness level (1-5 scale)"] = None,
+    stress: Annotated[FlexInt, "Stress level (1-5 scale)"] = None,
+    mood: Annotated[FlexInt, "Mood level (1-5 scale)"] = None,
+    motivation: Annotated[FlexInt, "Motivation level (1-5 scale)"] = None,
+    readiness: Annotated[FlexFloat, "Readiness score (0-100)"] = None,
     comments: Annotated[str | None, "Comments or notes"] = None,
     ctx: Context | None = None,
 ) -> str:
@@ -384,7 +385,7 @@ async def update_wellness(
 
     # Validate date format
     try:
-        datetime.strptime(date, "%Y-%m-%d")
+        datetime.fromisoformat(date)
     except ValueError:
         return ResponseBuilder.build_error_response(
             "Invalid date format. Please use YYYY-MM-DD format.",

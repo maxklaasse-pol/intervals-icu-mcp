@@ -15,14 +15,21 @@ class TestGetAthleteProfile:
         mock_config,
         respx_mock,
         mock_athlete_data,
+        mock_wellness_series,
     ):
         """Test successful athlete profile retrieval."""
         # Create mock context with config
         mock_ctx = MagicMock()
         mock_ctx.get_state.return_value = mock_config
 
-        # Mock the API endpoint
+        # Mock the API endpoints (fitness metrics come from the wellness endpoint)
         respx_mock.get("/athlete/i123456").mock(return_value=Response(200, json=mock_athlete_data))
+        respx_mock.get("/athlete/i123456/sport-settings").mock(
+            return_value=Response(200, json=mock_athlete_data["sport_settings"])
+        )
+        respx_mock.get("/athlete/i123456/wellness").mock(
+            return_value=Response(200, json=mock_wellness_series)
+        )
 
         result = await get_athlete_profile(ctx=mock_ctx)
 
@@ -46,14 +53,21 @@ class TestGetFitnessSummary:
         mock_config,
         respx_mock,
         mock_athlete_data,
+        mock_wellness_series,
     ):
         """Test successful fitness summary retrieval."""
         # Create mock context with config
         mock_ctx = MagicMock()
         mock_ctx.get_state.return_value = mock_config
 
-        # Mock the API endpoint
+        # Mock the API endpoints (fitness metrics come from the wellness endpoint)
         respx_mock.get("/athlete/i123456").mock(return_value=Response(200, json=mock_athlete_data))
+        respx_mock.get("/athlete/i123456/sport-settings").mock(
+            return_value=Response(200, json=mock_athlete_data["sport_settings"])
+        )
+        respx_mock.get("/athlete/i123456/wellness").mock(
+            return_value=Response(200, json=mock_wellness_series)
+        )
 
         result = await get_fitness_summary(ctx=mock_ctx)
 
@@ -70,17 +84,24 @@ class TestGetFitnessSummary:
         mock_config,
         respx_mock,
         mock_athlete_data,
+        mock_wellness_series,
     ):
         """Test fitness summary with high ramp rate warning."""
         # Create mock context with config
         mock_ctx = MagicMock()
         mock_ctx.get_state.return_value = mock_config
 
-        # Modify athlete data to have high ramp rate
-        athlete_data = mock_athlete_data.copy()
-        athlete_data["ramp_rate"] = 10.0
+        # Give the latest wellness record a high ramp rate
+        wellness_data = [record.copy() for record in mock_wellness_series]
+        wellness_data[-1]["rampRate"] = 10.0
 
-        respx_mock.get("/athlete/i123456").mock(return_value=Response(200, json=athlete_data))
+        respx_mock.get("/athlete/i123456").mock(return_value=Response(200, json=mock_athlete_data))
+        respx_mock.get("/athlete/i123456/sport-settings").mock(
+            return_value=Response(200, json=mock_athlete_data["sport_settings"])
+        )
+        respx_mock.get("/athlete/i123456/wellness").mock(
+            return_value=Response(200, json=wellness_data)
+        )
 
         result = await get_fitness_summary(ctx=mock_ctx)
 

@@ -49,6 +49,26 @@ def mock_athlete_data():
 
 
 @pytest.fixture
+def mock_wellness_series():
+    """Sample wellness record series — the CTL/ATL/TSB source of truth for athlete tools."""
+    return [
+        {"id": "2026-07-11", "ctl": 47.0, "atl": 42.0, "tsb": 5.0},
+        {"id": "2026-07-12", "ctl": 47.5, "atl": 41.0, "tsb": 6.5},
+        {"id": "2026-07-13", "ctl": 48.0, "atl": 40.0, "tsb": 8.0},
+        {"id": "2026-07-14", "ctl": 48.5, "atl": 39.0, "tsb": 9.5},
+        {"id": "2026-07-15", "ctl": 49.0, "atl": 38.0, "tsb": 11.0},
+        {"id": "2026-07-16", "ctl": 49.5, "atl": 36.5, "tsb": 13.0},
+        {
+            "id": "2026-07-17",
+            "ctl": 50.0,
+            "atl": 35.0,
+            "tsb": 15.0,
+            "rampRate": 3.5,
+        },
+    ]
+
+
+@pytest.fixture
 def mock_activity_data():
     """Sample activity data for testing."""
     return {

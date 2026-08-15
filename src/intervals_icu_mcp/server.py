@@ -40,13 +40,36 @@ from .tools.activity_analysis import (
     search_intervals,
 )
 from .tools.athlete import get_athlete_profile, get_fitness_summary
+from .tools.calibration import set_ftp_from_ramp_test
+from .tools.coaching import (
+    bulk_update_workouts_in_range,
+    compare_workout_to_plan,
+    estimate_current_fitness,
+    get_event_by_name_and_date,
+    get_interval_paces,
+    get_readiness_score,
+    get_recovery_recommendation,
+    get_training_load_trend,
+    get_weekly_summary,
+    get_wellness_trends,
+    get_zone_distribution,
+    plan_week_from_ics,
+    predict_race_time,
+    replace_workout_with_race,
+    search_workouts_by_type,
+)
 from .tools.curves import get_hr_curves, get_pace_curves
 from .tools.event_management import (
     bulk_create_events,
     bulk_delete_events,
+    bulk_update_events,
     create_event,
     delete_event,
+    delete_events_in_range,
     duplicate_event,
+    duplicate_events,
+    mark_event_done,
+    shift_events,
     update_event,
 )
 from .tools.events import get_calendar_events, get_event, get_upcoming_workouts
@@ -59,6 +82,7 @@ from .tools.gear import (
     update_gear_reminder,
 )
 from .tools.performance import get_power_curves
+from .tools.planning_analysis import get_planned_load_summary, get_week_compliance
 from .tools.sport_settings import (
     apply_sport_settings,
     create_sport_settings,
@@ -109,7 +133,12 @@ mcp.tool()(update_event)
 mcp.tool()(delete_event)
 mcp.tool()(bulk_create_events)
 mcp.tool()(bulk_delete_events)
+mcp.tool()(bulk_update_events)
+mcp.tool()(delete_events_in_range)
 mcp.tool()(duplicate_event)
+mcp.tool()(duplicate_events)
+mcp.tool()(mark_event_done)
+mcp.tool()(shift_events)
 
 # Register performance/curve tools
 mcp.tool()(get_power_curves)
@@ -128,12 +157,36 @@ mcp.tool()(delete_gear)
 mcp.tool()(create_gear_reminder)
 mcp.tool()(update_gear_reminder)
 
+# Register coaching superpower tools
+mcp.tool()(get_readiness_score)
+mcp.tool()(get_training_load_trend)
+mcp.tool()(compare_workout_to_plan)
+mcp.tool()(get_zone_distribution)
+mcp.tool()(predict_race_time)
+mcp.tool()(get_recovery_recommendation)
+mcp.tool()(search_workouts_by_type)
+mcp.tool()(get_wellness_trends)
+mcp.tool()(bulk_update_workouts_in_range)
+mcp.tool()(get_weekly_summary)
+mcp.tool()(get_event_by_name_and_date)
+mcp.tool()(get_interval_paces)
+mcp.tool()(replace_workout_with_race)
+mcp.tool()(estimate_current_fitness)
+mcp.tool()(plan_week_from_ics)
+
+# Register planning analysis tools
+mcp.tool()(get_planned_load_summary)
+mcp.tool()(get_week_compliance)
+
 # Register sport settings tools
 mcp.tool()(get_sport_settings)
 mcp.tool()(update_sport_settings)
 mcp.tool()(apply_sport_settings)
 mcp.tool()(create_sport_settings)
 mcp.tool()(delete_sport_settings)
+
+# Register calibration tools
+mcp.tool()(set_ftp_from_ramp_test)
 
 
 # MCP Resources - Provide ongoing context

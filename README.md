@@ -8,17 +8,20 @@ A Model Context Protocol (MCP) server for Intervals.icu integration. Access your
 
 ## Overview
 
-This MCP server provides 48 tools to interact with your Intervals.icu account, organized into 9 categories:
+This MCP server provides 71 tools to interact with your Intervals.icu account, organized into 12 categories:
 
 - Activities (10 tools) - Query, search, update, delete, and download activities
 - Activity Analysis (8 tools) - Deep dive into streams, intervals, best efforts, and histograms
 - Athlete (2 tools) - Access profile, fitness metrics, and training load
 - Wellness (3 tools) - Track and update recovery, HRV, sleep, and health metrics
-- Events/Calendar (9 tools) - Manage planned workouts, races, notes with bulk operations
+- Events/Calendar (14 tools) - Manage planned workouts, races, notes with bulk operations
 - Performance/Curves (3 tools) - Analyze power, heart rate, and pace curves
 - Workout Library (2 tools) - Browse and explore workout templates and plans
 - Gear Management (6 tools) - Track equipment and maintenance reminders
+- Coaching superpowers (15 tools) - Readiness scores, load trends, race predictions, week planning
+- Planning Analysis (2 tools) - Planned-load projection and week compliance scoring
 - Sport Settings (5 tools) - Configure FTP, FTHR, pace thresholds, and zones
+- Calibration (1 tool) - Set FTP directly from a ramp test activity
 
 Additionally, the server provides:
 
@@ -293,19 +296,24 @@ _Note: The athlete profile resource (`intervals-icu://athlete/profile`) automati
 | `get-wellness-for-date` | Get complete wellness data for a specific date                      |
 | `update-wellness`       | Update or create wellness data for a date                           |
 
-### Events/Calendar (9 tools)
+### Events/Calendar (14 tools)
 
-| Tool                    | Description                                                |
-| ----------------------- | ---------------------------------------------------------- |
-| `get-calendar-events`   | Get planned events and workouts from calendar              |
-| `get-upcoming-workouts` | Get upcoming planned workouts only                         |
-| `get-event`             | Get details for a specific event                           |
-| `create-event`          | Create new calendar events (workouts, races, notes, goals) |
-| `update-event`          | Modify existing calendar events                            |
-| `delete-event`          | Remove events from calendar                                |
-| `bulk-create-events`    | Create multiple events in a single operation               |
-| `bulk-delete-events`    | Delete multiple events in a single operation               |
-| `duplicate-event`       | Duplicate an event to a new date                           |
+| Tool                      | Description                                                     |
+| ------------------------- | --------------------------------------------------------------- |
+| `get-calendar-events`     | Get planned events and workouts from calendar                   |
+| `get-upcoming-workouts`   | Get upcoming planned workouts only                              |
+| `get-event`               | Get details for a specific event                                |
+| `create-event`            | Create new calendar events (workouts, races, notes, goals)      |
+| `update-event`            | Modify existing calendar events                                 |
+| `delete-event`            | Remove events from calendar                                     |
+| `bulk-create-events`      | Create multiple events in a single operation                    |
+| `bulk-delete-events`      | Delete multiple events in a single operation                    |
+| `bulk-update-events`      | Update fields on multiple events in one call                    |
+| `delete-events-in-range`  | Delete all events of given categories in a date range           |
+| `duplicate-event`         | Duplicate an event to a new date                                |
+| `duplicate-events`        | Bulk-duplicate events N weeks apart (stamp out a template week) |
+| `mark-event-done`         | Mark a planned workout completed via a matching manual activity |
+| `shift-events`            | Shift all events in a date range by N days                      |
 
 ### Performance/Curves (3 tools)
 
@@ -333,6 +341,37 @@ _Note: The athlete profile resource (`intervals-icu://athlete/profile`) automati
 | `create-gear-reminder` | Create maintenance reminders for gear      |
 | `update-gear-reminder` | Update existing gear maintenance reminders |
 
+### Coaching superpowers (15 tools)
+
+High-level tools that compose the raw API into the kind of summary/score an
+endurance coach actually wants. All formulas are documented in their
+docstrings so the math is auditable.
+
+| Tool                            | Description                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `get-readiness-score`           | 0-100 readiness score from HRV, RHR, sleep, TSB and subjective wellness with GO/CAUTION/REST |
+| `get-training-load-trend`       | CTL/ATL/TSB time series + 7-day ramp rate + interpretation tag                               |
+| `compare-workout-to-plan`       | Compare an actual activity to its planned event and score 0-100 compliance                   |
+| `get-zone-distribution`         | Aggregate per-HR-zone time across recent activities; verdict polarized/pyramidal/threshold   |
+| `predict-race-time`             | Riegel-formula race time prediction from recent best efforts                                 |
+| `get-recovery-recommendation`   | Single-line directive (REST / EASY / STEADY / GO HARD) plus the inputs used                  |
+| `search-workouts-by-type`       | Substring search the workout library by name/description                                     |
+| `get-wellness-trends`           | Metric series + 7d/28d rolling averages + linear trend + 2-σ anomaly flags                   |
+| `bulk-update-workouts-in-range` | Apply the same field updates to every WORKOUT event in a date range                          |
+| `get-weekly-summary`            | One-call weekly review: hours, TSS, by-sport, biggest workout, CTL change                    |
+| `get-event-by-name-and-date`    | Find a calendar event by partial name match + date                                           |
+| `get-interval-paces`            | Clean per-interval pace table for an activity                                                |
+| `replace-workout-with-race`     | Replace a planned workout with a 3-event race block (warmup/race/cooldown)                   |
+| `estimate-current-fitness`      | Comprehensive fitness snapshot combining multiple data sources                               |
+| `plan-week-from-ics`            | Sync planned run workouts from an ICS feed into intervals.icu for a week                     |
+
+### Planning Analysis (2 tools)
+
+| Tool                       | Description                                                     |
+| -------------------------- | --------------------------------------------------------------- |
+| `get-planned-load-summary` | Summarize planned weekly load and project CTL/ATL/TSB forward   |
+| `get-week-compliance`      | Compare planned workouts vs completed activities for one week   |
+
 ### Sport Settings (5 tools)
 
 | Tool                    | Description                                             |
@@ -342,6 +381,12 @@ _Note: The athlete profile resource (`intervals-icu://athlete/profile`) automati
 | `apply-sport-settings`  | Apply updated settings to historical activities         |
 | `create-sport-settings` | Create new sport-specific settings                      |
 | `delete-sport-settings` | Delete sport-specific settings                          |
+
+### Calibration (1 tool)
+
+| Tool                     | Description                                                              |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `set-ftp-from-ramp-test` | Estimate FTP from a ramp test activity and optionally write it to sport settings |
 
 ## MCP Resources
 

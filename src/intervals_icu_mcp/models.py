@@ -14,31 +14,116 @@ EventCategory = Literal["WORKOUT", "NOTE", "RACE", "GOAL"]
 
 
 class SportSettings(BaseModel):
-    """Sport-specific settings for an athlete."""
+    """Sport-specific settings for an athlete.
+
+    The intervals.icu API returns one entry per sport-group; each entry has a
+    ``types`` array (e.g. ``["Ride", "VirtualRide"]``) of activity types it
+    applies to, and threshold/zone fields. We expose ``type`` as a convenience
+    alias that returns the first entry of ``types``.
+    """
 
     id: int
-    type: str | None = None
+    athlete_id: str | None = None
+    types: list[str] = Field(default_factory=list[str])
     ftp: int | None = None
-    fthr: int | None = None
-    pace_threshold: float | None = None
-    swim_threshold: float | None = None
+    indoor_ftp: int | None = None
+    lthr: int | None = None
+    max_hr: int | None = None
+    threshold_pace: float | None = None  # Run/swim threshold pace (per sport-specific units)
+    pace_units: str | None = None
+    power_zones: list[float] | None = None
+    power_zone_names: list[str] | None = None
+    hr_zones: list[float] | None = None
+    hr_zone_names: list[str] | None = None
+    pace_zones: list[float] | None = None
+    pace_zone_names: list[str] | None = None
+    best_effort_distances: list[float] | None = None
+    sweet_spot_min: int | None = None
+    sweet_spot_max: int | None = None
+    warmup_time: int | None = None
+    cooldown_time: int | None = None
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    @property
+    def type(self) -> str | None:
+        """Convenience: first activity type this entry applies to."""
+        return self.types[0] if self.types else None
+
+    # Backwards-compat alias for older callers expecting ``fthr``.
+    @property
+    def fthr(self) -> int | None:
+        return self.lthr
+
+    @property
+    def pace_threshold(self) -> float | None:
+        return self.threshold_pace
+
+    @property
+    def swim_threshold(self) -> float | None:
+        # Swim threshold uses the same threshold_pace field (units differ).
+        if self.types and any(t.lower().endswith("swim") for t in self.types):
+            return self.threshold_pace
+        return None
+
+
+class AthleteBike(BaseModel):
+    """Bike entry on the athlete profile."""
+
+    id: str | None = None
+    name: str | None = None
+    distance: float | None = None
+    primary: bool | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+
+class AthleteShoe(BaseModel):
+    """Shoe entry on the athlete profile."""
+
+    id: str | None = None
+    name: str | None = None
+    distance: float | None = None
+    primary: bool | None = None
+
+    model_config = ConfigDict(extra="allow")
 
 
 class Athlete(BaseModel):
-    """Full athlete profile information."""
+    """Full athlete profile information.
+
+    NOTE: ``ctl`` / ``atl`` / ``tsb`` / ``ramp_rate`` are NOT returned by
+    ``GET /athlete/{id}``. They are read from the wellness endpoint instead;
+    see ``ICUClient.get_fitness_summary``. They remain on the model only for
+    back-compat with code that may set them after the fact.
+    """
 
     id: str
-    name: str
+    name: str | None = None
+    firstname: str | None = None
+    lastname: str | None = None
     email: str | None = None
     weight: float | None = None
     dob: str | None = None
     sex: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    timezone: str | None = None
+    locale: str | None = None
+    measurement_preference: str | None = None
     created: datetime | None = None
+    bikes: list[AthleteBike] = Field(default_factory=list[AthleteBike])
+    shoes: list[AthleteShoe] = Field(default_factory=list[AthleteShoe])
+    sport_settings: list[SportSettings] = Field(default_factory=list[SportSettings])
+
+    # Wellness-derived fields (filled in by client.get_athlete when available).
     ctl: float | None = None
     atl: float | None = None
     tsb: float | None = None
     ramp_rate: float | None = None
-    sport_settings: list[SportSettings] = Field(default_factory=list[SportSettings])
+
+    model_config = ConfigDict(extra="allow")
 
 
 class AthleteProfile(BaseModel):
@@ -159,7 +244,50 @@ class Wellness(BaseModel):
     ramp_rate: float | None = Field(None, alias="rampRate")
     updated: datetime | None = None
 
-    model_config = ConfigDict(populate_by_name=True)
+    # Allow unknown fields so callers can fall back to alternate HRV field
+    # names (some Garmin-synced wellness rows surface HRV under keys like
+    # ``hrvNight`` or ``restingHRV`` that aren't in our typed schema).
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    def get_hrv(self) -> float | None:
+        """Return HRV value, trying multiple known field name variants."""
+        if self.hrv is not None:
+            return self.hrv
+        if self.hrv_sdnn is not None:
+            return self.hrv_sdnn
+        extras = self.model_extra or {}
+        for key in (
+            "hrvRMSSD",
+            "hrv_rmssd",
+            "hrvNight",
+            "hrv_night",
+            "hrvMorning",
+            "hrv_morning",
+            "restingHRV",
+            "resting_hrv",
+            "hrv4",
+        ):
+            v = extras.get(key)
+            if v is not None:
+                try:
+                    return float(v)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    def get_resting_hr(self) -> int | None:
+        """Return RHR, trying alternate field names."""
+        if self.resting_hr is not None:
+            return self.resting_hr
+        extras = self.model_extra or {}
+        for key in ("restingHR", "resting_hr", "rhr", "RHR"):
+            v = extras.get(key)
+            if v is not None:
+                try:
+                    return int(v)
+                except (TypeError, ValueError):
+                    continue
+        return None
 
 
 # ==================== Event/Calendar Models ====================
@@ -170,7 +298,7 @@ class Event(BaseModel):
 
     id: int
     start_date_local: str  # ISO-8601 date
-    category: str | None = None  # WORKOUT, NOTE, RACE, GOAL
+    category: str | None = None  # WORKOUT, RACE_A/B/C, NOTE, PLAN, HOLIDAY, TARGET, ...
     name: str | None = None
     description: str | None = None
     type: str | None = None
@@ -217,60 +345,181 @@ class Workout(BaseModel):
 
 
 class Folder(BaseModel):
-    """Workout folder or training plan."""
+    """Workout folder or training plan.
+
+    Folders may be a plain folder, a training plan, or a nested container with
+    ``children`` (which can themselves be folders or workouts). The intervals
+    API returns a single root list from ``/folders``.
+    """
 
     id: int
-    athlete_id: str | None = Field(None, alias="athlete_id")
+    athlete_id: str | None = None
+    type: str | None = None  # FOLDER or PLAN
     name: str | None = None
     description: str | None = None
-    num_workouts: int | None = Field(None, alias="num_workouts")
-    start_date_local: str | None = Field(None, alias="start_date_local")
-    duration_weeks: int | None = Field(None, alias="duration_weeks")
-    hours_per_week_min: int | None = Field(None, alias="hours_per_week_min")
-    hours_per_week_max: int | None = Field(None, alias="hours_per_week_max")
+    children: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
+    visibility: str | None = None
+    num_workouts: int | None = None
+    start_date_local: str | None = None
+    duration_weeks: int | None = None
+    hours_per_week_min: int | None = None
+    hours_per_week_max: int | None = None
+    activity_types: list[str] | None = None
+    blurb: str | None = None
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
 
 
 # ==================== Power Curve Models ====================
 
 
 class DataCurvePt(BaseModel):
-    """Single point on a power/HR/pace curve."""
+    """Single (synthetic) point on a power/HR/pace curve.
 
-    secs: int  # Duration in seconds
-    watts: int | None = None  # For power curves
-    bpm: int | None = None  # For HR curves
-    pace: float | None = None  # For pace curves (min/km)
-    src_activity_id: str | None = None  # Activity where this effort occurred
-    date: str | None = None  # Date of the effort
+    The API does not return points in this shape — it returns parallel arrays
+    inside a ``CurveBucket``. We synthesise these point objects in the client
+    so callers can iterate as if it were a list of points.
+    """
 
-
-class PowerCurve(BaseModel):
-    """Power curve data for an athlete."""
-
-    name: str | None = None
-    type: str | None = None
-    athlete_id: str | None = None
-    data: list[DataCurvePt] = Field(default_factory=list[DataCurvePt])
+    secs: int
+    watts: float | None = None
+    bpm: float | None = None
+    pace: float | None = None
+    src_activity_id: str | None = None
+    date: str | None = None
 
 
-class HRCurve(BaseModel):
-    """Heart rate curve data for an athlete."""
+class CurveBucket(BaseModel):
+    """One bucket of a curve from intervals.icu.
 
-    name: str | None = None
-    type: str | None = None
-    athlete_id: str | None = None
-    data: list[DataCurvePt] = Field(default_factory=list[DataCurvePt])
+    The API returns each bucket as parallel arrays. Power and HR curves are
+    indexed by ``secs`` (duration); pace curves are indexed by ``distance``
+    instead. ``values[i]`` is the metric value at index i, and
+    ``activity_id[i]`` is the activity that produced it.
+    """
+
+    id: str | None = None
+    label: str | None = None
+    start_date_local: str | None = None
+    end_date_local: str | None = None
+    days: int | None = None
+    secs: list[int] | None = None
+    distance: list[float] | None = None  # pace curves only
+    values: list[float | None] = Field(default_factory=list[float | None])
+    activity_id: list[str | None] = Field(default_factory=list[str | None])
+    watts: list[float | None] | None = None  # power-curves only
+    type: str | None = None  # PaceCurve buckets carry "type": "PACE"
+
+    model_config = ConfigDict(extra="allow")
 
 
-class PaceCurve(BaseModel):
-    """Pace curve data for an athlete."""
+class _CurveBase(BaseModel):
+    """Common shape: ``{list: [bucket, ...], activities: {id: ...}}``."""
 
-    name: str | None = None
-    type: str | None = None
-    athlete_id: str | None = None
-    data: list[DataCurvePt] = Field(default_factory=list[DataCurvePt])
+    list_: list[CurveBucket] = Field(default_factory=list[CurveBucket], alias="list")
+    activities: dict[str, dict[str, Any]] = Field(default_factory=dict[str, dict[str, Any]])
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    @property
+    def buckets(self) -> list[CurveBucket]:
+        return self.list_
+
+    def _metric_attr(self) -> str:
+        return "watts"
+
+    @property
+    def data(self) -> list[DataCurvePt]:
+        """Synthesise list of points from the first (longest) bucket.
+
+        - Power curves: ``secs`` array is duration; ``watts`` array is the
+          absolute watts and ``values`` is W/kg. We surface watts.
+        - HR curves: ``secs`` array is duration; ``values`` is bpm.
+        - Pace curves: ``distance`` array is metres; ``values`` is the
+          elapsed time IN SECONDS for that distance. We compute the pace as
+          min/km and store the duration in seconds.
+        """
+        if not self.list_:
+            return []
+        bucket = self.list_[0]
+        metric = self._metric_attr()
+
+        secs_axis = bucket.secs
+        dist_axis = bucket.distance
+        if secs_axis is None and dist_axis is None:
+            return []
+
+        if metric == "pace":
+            # Pace curve: iterate over distance bins.
+            points: list[DataCurvePt] = []
+            n = min(len(dist_axis or []), len(bucket.values))
+            for i in range(n):
+                secs_v = bucket.values[i]
+                dist_m = (dist_axis or [0])[i]
+                if secs_v is None or not dist_m:
+                    continue
+                pace_min_per_km = (float(secs_v) / dist_m) * 1000 / 60
+                act_id = bucket.activity_id[i] if i < len(bucket.activity_id) else None
+                act_meta = self.activities.get(act_id or "", {})
+                points.append(
+                    DataCurvePt(
+                        secs=int(secs_v),
+                        pace=pace_min_per_km,
+                        src_activity_id=act_id,
+                        date=act_meta.get("start_date_local"),
+                    )
+                )
+            return points
+
+        # Power / HR curves indexed by secs.
+        if metric == "watts" and bucket.watts is not None:
+            metric_values = bucket.watts
+        else:
+            metric_values = bucket.values
+
+        if secs_axis is None:
+            return []
+
+        n = min(len(metric_values), len(secs_axis))
+        points = []
+        for i in range(n):
+            v = metric_values[i]
+            if v is None:
+                continue
+            act_id = bucket.activity_id[i] if i < len(bucket.activity_id) else None
+            act_meta = self.activities.get(act_id or "", {})
+            pt = DataCurvePt(
+                secs=secs_axis[i],
+                src_activity_id=act_id,
+                date=act_meta.get("start_date_local"),
+            )
+            if metric == "watts":
+                pt.watts = v
+            elif metric == "bpm":
+                pt.bpm = v
+            points.append(pt)
+        return points
+
+
+class PowerCurve(_CurveBase):
+    """Power curve. ``data`` returns absolute watts points."""
+
+    def _metric_attr(self) -> str:
+        return "watts"
+
+
+class HRCurve(_CurveBase):
+    """Heart-rate curve. ``data`` returns bpm points."""
+
+    def _metric_attr(self) -> str:
+        return "bpm"
+
+
+class PaceCurve(_CurveBase):
+    """Pace curve. ``data`` returns pace points (in the API's native units)."""
+
+    def _metric_attr(self) -> str:
+        return "pace"
 
 
 # ==================== Training Plan Models ====================
@@ -317,42 +566,111 @@ class FitnessSummary(BaseModel):
 
 
 class Interval(BaseModel):
-    """Activity interval data."""
+    """Activity interval data.
 
-    id: int | None = None
+    The intervals.icu interval objects use ``start_index`` / ``elapsed_time``
+    rather than ``start`` / ``end`` / ``duration``. We accept both shapes via
+    aliases / extra=allow.
+    """
+
+    id: int | str | None = None
     type: str | None = None  # e.g., "WORK", "REST", "WARM_UP", "COOL_DOWN"
-    start: int | None = None  # Start time in seconds
-    end: int | None = None  # End time in seconds
-    duration: int | None = None  # Duration in seconds
+    label: str | None = None
+    start: int | None = Field(None, alias="start_index")
+    end: int | None = Field(None, alias="end_index")
+    duration: int | None = Field(None, alias="elapsed_time")
+    moving_time: int | None = None
     distance: float | None = None
-    average_watts: int | None = None
-    normalized_power: int | None = None
-    average_heartrate: int | None = None
-    max_heartrate: int | None = None
+    average_watts: float | None = None
+    normalized_power: float | None = Field(None, alias="weighted_average_watts")
+    average_heartrate: float | None = None
+    max_heartrate: float | None = None
     average_cadence: float | None = None
     average_speed: float | None = None
-    target: str | None = None  # Target description
+    intensity: float | None = None
+    target: str | None = None
     target_min: float | None = None
     target_max: float | None = None
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+
+class IntervalsResponse(BaseModel):
+    """Top-level response for ``GET /activity/{id}/intervals``.
+
+    The API returns ``{"icu_intervals": [...], "icu_groups": [...], ...}``;
+    callers usually only want the flat list of intervals, exposed via
+    ``intervals``.
+    """
+
+    id: str | None = None
+    analyzed: str | None = None
+    icu_intervals: list[Interval] = Field(default_factory=list[Interval])
+    icu_groups: list[Interval] = Field(default_factory=list[Interval])
+
+    model_config = ConfigDict(extra="allow")
+
+    @property
+    def intervals(self) -> list[Interval]:
+        return self.icu_intervals
 
 
 # ==================== Activity Streams Models ====================
 
 
-class ActivityStreams(BaseModel):
-    """Time-series data streams for an activity."""
+class Stream(BaseModel):
+    """Single time-series stream from intervals.icu.
 
-    watts: list[int | None] | None = None
-    heartrate: list[int | None] | None = None
-    cadence: list[int | None] | None = None
-    velocity_smooth: list[float | None] | None = None
-    altitude: list[float | None] | None = None
-    distance: list[float | None] | None = None
-    time: list[int | None] | None = None
-    latlng: list[list[float] | None] | None = None
-    temp: list[int | None] | None = None
-    moving: list[bool | None] | None = None
-    grade_smooth: list[float | None] | None = None
+    The API returns each stream as ``{"type": "watts", "data": [...]}``. We
+    keep the raw type alongside the data so callers can find it without
+    relying on attribute lookups.
+    """
+
+    type: str
+    name: str | None = None
+    data: list[Any] = Field(default_factory=list[Any])
+
+
+class ActivityStreams(BaseModel):
+    """Wrapper around the list of streams returned by intervals.icu.
+
+    The API returns a JSON array of stream objects (not a dict). We hold them
+    as a list and provide ``get(name)`` for legacy attribute-style access.
+    """
+
+    streams: list[Stream] = Field(default_factory=list[Stream])
+
+    def get(self, type_name: str) -> list[Any] | None:
+        """Return the data for a stream type, or None if not present."""
+        for s in self.streams:
+            if s.type == type_name:
+                return s.data
+        return None
+
+    def types(self) -> list[str]:
+        return [s.type for s in self.streams]
+
+    # Convenience attribute accessors for back-compat with the old dict-shape model.
+    def __getattr__(self, item: str) -> Any:  # pragma: no cover - dynamic
+        if item == "streams":
+            raise AttributeError(item)
+        # Only used for legacy stream-name lookups.
+        common = {
+            "watts",
+            "heartrate",
+            "cadence",
+            "velocity_smooth",
+            "altitude",
+            "distance",
+            "time",
+            "latlng",
+            "temp",
+            "moving",
+            "grade_smooth",
+        }
+        if item in common:
+            return self.get(item)
+        raise AttributeError(item)
 
 
 # ==================== Best Efforts Models ====================
@@ -393,38 +711,63 @@ class GearReminder(BaseModel):
 
 
 class Gear(BaseModel):
-    """Gear/equipment item."""
+    """Gear/equipment item.
+
+    Field aliases reflect the actual API shape:
+    - ``gear_type`` <- API field ``type``
+    - ``active``    <- not retired (API ``retired`` is the inverse)
+    - ``moving_time`` <- API ``time`` (seconds)
+    - ``activity_count`` <- API ``activities``
+    """
 
     id: str
-    athlete_id: str | None = Field(None, alias="athlete_id")
+    athlete_id: str | None = None
     name: str | None = None
     brand: str | None = None
     model: str | None = None
-    gear_type: str | None = Field(None, alias="gear_type")  # e.g., "BIKE", "SHOE"
-    active: bool | None = None
+    gear_type: str | None = Field(None, alias="type")
+    retired: bool | None = None
     primary: bool | None = None
-    distance: float | None = None  # Total distance in meters
-    moving_time: int | None = Field(None, alias="moving_time")  # Total time in seconds
-    activity_count: int | None = Field(None, alias="activity_count")
+    distance: float | None = None
+    moving_time: int | None = Field(None, alias="time")
+    activity_count: int | None = Field(None, alias="activities")
     reminders: list[GearReminder] = Field(default_factory=list[GearReminder])
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    @property
+    def active(self) -> bool | None:
+        """True if the gear is not retired (None if unknown)."""
+        if self.retired is None:
+            return None
+        return not self.retired
 
 
 # ==================== Histogram Models ====================
 
 
 class HistogramBin(BaseModel):
-    """Single bin in a histogram."""
+    """Single bin in a histogram.
 
-    min: float  # Minimum value for this bin
-    max: float  # Maximum value for this bin
-    count: int  # Number of data points in this bin
-    secs: int | None = None  # Time spent in this bin (seconds)
+    intervals.icu returns bins as ``{"min": ..., "max": ..., "secs": ...}``
+    where ``secs`` is the time spent in that bin. There is no separate
+    ``count`` field returned by the API.
+    """
+
+    min: float
+    max: float
+    secs: int | None = None
+    count: int | None = None  # legacy / synthetic compat
+
+    model_config = ConfigDict(extra="allow")
 
 
 class Histogram(BaseModel):
-    """Histogram data for activity metrics."""
+    """Wrapper around the list of histogram bins.
+
+    The API returns a JSON array. We wrap it so the rest of the code can keep
+    using ``histogram.bins``.
+    """
 
     bins: list[HistogramBin] = Field(default_factory=list[HistogramBin])
     total_count: int | None = None
